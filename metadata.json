@@ -1,0 +1,6 @@
+{
+  "name": "CourseCalc",
+  "description": "A client-side dark-mode 3D route and waypoint calculator with nearest-point projection, dual step-ahead modes, distance breakdowns, and saved route management with JSON import/export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-canvas: #090C11;
+  --color-surface: #10151E;
+  --color-elevated: #161D29;
+  --color-hairline: #222B3A;
+  --color-ink: #EDF2F7;
+  --color-muted: #94A3B8;
+  --color-accent: #E5A93C;
+  --color-accent-hover: #EEB854;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: #090C11;
+    color: #EDF2F7;
+    font-family: var(--font-sans);
+  }
+
+  /* Subtle dark scrollbar matching the console palette */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #090C11;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #222B3A;
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+  }
+
+  /* Remove native number input spinners for cleaner precision coordinate fields */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
