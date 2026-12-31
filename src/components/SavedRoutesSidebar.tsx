@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import type { SavedRoute } from '../types/route';
-import { formatFixed } from '../lib/vectorMath';
+import { formatFixed, distanceFromStrings, parseBigNumber } from '../lib/vectorMath';
 
 interface SavedRoutesSidebarProps {
   routes: SavedRoute[];
@@ -15,6 +15,11 @@ interface SavedRoutesSidebarProps {
   onExportSingle: (route: SavedRoute) => void;
   onTriggerImport: () => void;
   onExportAll: () => void;
+}
+
+function formatCoordPreview(raw: string): string {
+  const parsed = parseBigNumber(raw);
+  return parsed ? formatFixed(parsed, 0) : raw;
 }
 
 export function SavedRoutesSidebar({
@@ -146,11 +151,7 @@ export function SavedRoutesSidebar({
               const isActive = route.id === activeRouteId;
               const isConfirming = confirmDeleteId === route.id;
               const isEditing = editingId === route.id;
-              const dist = Math.hypot(
-                route.destination.x - route.origin.x,
-                route.destination.y - route.origin.y,
-                route.destination.z - route.origin.z
-              );
+              const dist = distanceFromStrings(route.origin, route.destination);
 
               return (
                 <li
@@ -238,13 +239,13 @@ export function SavedRoutesSidebar({
                             {route.name}
                           </span>
                           <span className="text-[11px] font-mono tabular-nums text-[#64748B] shrink-0">
-                            {formatFixed(dist, Math.min(route.decimals, 1))}
+                            {dist ? formatFixed(dist, Math.min(route.decimals, 1)) : '—'}
                           </span>
                         </div>
                         <p className="text-[11px] font-mono tabular-nums text-[#64748B] truncate mt-0.5">
-                          ({formatFixed(route.origin.x, 0)}, {formatFixed(route.origin.y, 0)}, {formatFixed(route.origin.z, 0)})
+                          ({formatCoordPreview(route.origin.x)}, {formatCoordPreview(route.origin.y)}, {formatCoordPreview(route.origin.z)})
                           <span className="mx-1">→</span>
-                          ({formatFixed(route.destination.x, 0)}, {formatFixed(route.destination.y, 0)}, {formatFixed(route.destination.z, 0)})
+                          ({formatCoordPreview(route.destination.x)}, {formatCoordPreview(route.destination.y)}, {formatCoordPreview(route.destination.z)})
                         </p>
                       </button>
 

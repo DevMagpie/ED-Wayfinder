@@ -17,11 +17,12 @@ import type {
 } from './types/route';
 import {
   computeRoute,
-  parseFiniteNumber,
+  parseBigNumber,
   parseVec3Input,
   vec3Equal,
   vec3ToInput,
 } from './lib/vectorMath';
+import { bdEq } from './lib/bigMath';
 import {
   createEmptyDraft,
   createId,
@@ -90,7 +91,7 @@ export default function App() {
   const parsedDestination = useMemo(() => parseVec3Input(draft.destination), [draft.destination]);
   const parsedCurrent = useMemo(() => parseVec3Input(draft.current), [draft.current]);
   const parsedStepDistance = useMemo(
-    () => parseFiniteNumber(draft.stepDistance),
+    () => parseBigNumber(draft.stepDistance),
     [draft.stepDistance]
   );
 
@@ -125,12 +126,18 @@ export default function App() {
     if (draft.anchorMode !== activeSavedRoute.anchorMode) return true;
     if (draft.clampToSegment !== activeSavedRoute.clampToSegment) return true;
     if (draft.decimals !== activeSavedRoute.decimals) return true;
-    if (parsedStepDistance === null || Math.abs(parsedStepDistance - activeSavedRoute.stepDistance) > 1e-12) {
+
+    const savedStep = parseBigNumber(activeSavedRoute.stepDistance);
+    if (parsedStepDistance === null || savedStep === null || !bdEq(parsedStepDistance, savedStep)) {
       return true;
     }
-    if (!parsedOrigin || !vec3Equal(parsedOrigin, activeSavedRoute.origin)) return true;
-    if (!parsedDestination || !vec3Equal(parsedDestination, activeSavedRoute.destination)) return true;
-    if (!parsedCurrent || !vec3Equal(parsedCurrent, activeSavedRoute.current)) return true;
+
+    const savedOrigin = parseVec3Input(activeSavedRoute.origin);
+    const savedDestination = parseVec3Input(activeSavedRoute.destination);
+    const savedCurrent = parseVec3Input(activeSavedRoute.current);
+    if (!parsedOrigin || !savedOrigin || !vec3Equal(parsedOrigin, savedOrigin)) return true;
+    if (!parsedDestination || !savedDestination || !vec3Equal(parsedDestination, savedDestination)) return true;
+    if (!parsedCurrent || !savedCurrent || !vec3Equal(parsedCurrent, savedCurrent)) return true;
     return false;
   }, [
     activeSavedRoute,

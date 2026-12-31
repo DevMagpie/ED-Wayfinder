@@ -4,9 +4,10 @@ import type {
   RouteDraft,
   RouteExportPayload,
   SavedRoute,
-  Vec3,
+  Vec3String,
 } from '../types/route';
-import { parseFiniteNumber, parseVec3Input, vec3ToInput } from './vectorMath';
+import { bdIsNegative, bdToString, parseBigDec } from './bigMath';
+import { parseVec3Input, vec3ToExactStrings } from './vectorMath';
 
 const STORAGE_KEY = 'coursecalc_routes_v1';
 const DRAFT_KEY = 'coursecalc_active_draft_v1';
@@ -36,10 +37,10 @@ export function savedRouteToDraft(route: SavedRoute): RouteDraft {
   return {
     id: route.id,
     name: route.name,
-    origin: vec3ToInput(route.origin),
-    destination: vec3ToInput(route.destination),
-    current: vec3ToInput(route.current),
-    stepDistance: String(route.stepDistance),
+    origin: { ...route.origin },
+    destination: { ...route.destination },
+    current: { ...route.current },
+    stepDistance: route.stepDistance,
     anchorMode: route.anchorMode,
     clampToSegment: route.clampToSegment,
     decimals: route.decimals,
@@ -55,16 +56,17 @@ export function draftToSavedRoute(
   const destination = parseVec3Input(draft.destination);
   if (!origin || !destination) return null;
 
-  const current = parseVec3Input(draft.current) ?? { ...origin };
-  const parsedStep = parseFiniteNumber(draft.stepDistance);
-  const stepDistance = parsedStep !== null && parsedStep >= 0 ? parsedStep : 0;
+  const current = parseVec3Input(draft.current) ?? origin;
+  const parsedStep = parseBigDec(draft.stepDistance);
+  const stepDistance =
+    parsedStep !== null && !bdIsNegative(parsedStep) ? bdToString(parsedStep) : '0';
 
   return {
     id: idOverride ?? draft.id ?? createId(),
     name: name.trim() || 'Untitled Route',
-    origin,
-    destination,
-    current,
+    origin: vec3ToExactStrings(origin),
+    destination: vec3ToExactStrings(destination),
+    current: vec3ToExactStrings(current),
     stepDistance,
     anchorMode: draft.anchorMode,
     clampToSegment: draft.clampToSegment,
@@ -139,35 +141,45 @@ export function persistActiveDraft(draft: RouteDraft): void {
   }
 }
 
-function isValidVec3(value: unknown): value is Vec3 {
-  if (!value || typeof value !== 'object') return false;
+/** Accept either an exact decimal string (v2) or a finite JSON number (legacy v1) and normalize via BigDec. */
+function parseScalarToExactString(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const parsed = parseBigDec(value);
+    return parsed ? bdToString(parsed) : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const parsed = parseBigDec(String(value));
+    return parsed ? bdToString(parsed) : null;
+  }
+  return null;
+}
+
+function parseVec3String(value: unknown): Vec3String | null {
+  if (!value || typeof value !== 'object') return null;
   const obj = value as Record<string, unknown>;
-  return (
-    typeof obj.x === 'number' &&
-    Number.isFinite(obj.x) &&
-    typeof obj.y === 'number' &&
-    Number.isFinite(obj.y) &&
-    typeof obj.z === 'number' &&
-    Number.isFinite(obj.z)
-  );
+  const x = parseScalarToExactString(obj.x);
+  const y = parseScalarToExactString(obj.y);
+  const z = parseScalarToExactString(obj.z);
+  if (x === null || y === null || z === null) return null;
+  return { x, y, z };
 }
 
 function validateSingleRoute(raw: unknown): SavedRoute | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
 
-  if (!isValidVec3(obj.origin) || !isValidVec3(obj.destination)) {
+  const origin = parseVec3String(obj.origin);
+  const destination = parseVec3String(obj.destination);
+  if (!origin || !destination) {
     return null;
   }
 
-  const current: Vec3 = isValidVec3(obj.current)
-    ? { x: obj.current.x, y: obj.current.y, z: obj.current.z }
-    : { x: obj.origin.x, y: obj.origin.y, z: obj.origin.z };
+  const current = parseVec3String(obj.current) ?? { ...origin };
 
+  const parsedStepStr = parseScalarToExactString(obj.stepDistance);
+  const parsedStep = parsedStepStr !== null ? parseBigDec(parsedStepStr) : null;
   const stepDistance =
-    typeof obj.stepDistance === 'number' && Number.isFinite(obj.stepDistance) && obj.stepDistance >= 0
-      ? obj.stepDistance
-      : 100;
+    parsedStep !== null && !bdIsNegative(parsedStep) ? bdToString(parsedStep) : '100';
 
   const anchorMode: AnchorMode = obj.anchorMode === 'current' ? 'current' : 'nearest';
   const clampToSegment = typeof obj.clampToSegment === 'boolean' ? obj.clampToSegment : true;
@@ -194,8 +206,8 @@ function validateSingleRoute(raw: unknown): SavedRoute | null {
   return {
     id,
     name,
-    origin: { x: obj.origin.x, y: obj.origin.y, z: obj.origin.z },
-    destination: { x: obj.destination.x, y: obj.destination.y, z: obj.destination.z },
+    origin,
+    destination,
     current,
     stepDistance,
     anchorMode,
@@ -252,7 +264,7 @@ export function parseImportJson(jsonText: string): ImportValidationResult {
     } else {
       skippedCount += 1;
       if (errors.length < 5) {
-        errors.push(`Entry #${index + 1} skipped: invalid or missing finite origin/destination coordinates.`);
+        errors.push(`Entry #${index + 1} skipped: invalid or missing origin/destination coordinates.`);
       }
     }
   });
@@ -266,7 +278,7 @@ export function parseImportJson(jsonText: string): ImportValidationResult {
 
 export function exportRoutesToJsonFile(routes: SavedRoute[], filename?: string): void {
   const payload: RouteExportPayload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     routes,
   };

@@ -5,23 +5,41 @@ import type {
   StepStatus,
   Vec3,
   Vec3Input,
+  Vec3String,
 } from '../types/route';
+import {
+  type BigDec,
+  INPUT_PROMOTE_SCALE,
+  ONE,
+  WORK_SCALE,
+  ZERO,
+  bdAdd,
+  bdCompare,
+  bdDiv,
+  bdEq,
+  bdFormatFixed,
+  bdFormatPlain,
+  bdFormatSignedFixed,
+  bdFromBigInt,
+  bdIsNegative,
+  bdIsZero,
+  bdMul,
+  bdSqrt,
+  bdSub,
+  bdToString,
+  parseBigDec,
+} from './bigMath';
 
-const EPSILON = 1e-12;
+const HUNDRED = bdFromBigInt(100n);
 
-export function parseFiniteNumber(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === '' || trimmed === '-' || trimmed === '+' || trimmed === '.' || trimmed === '-.' || trimmed === '+.') {
-    return null;
-  }
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
+export function parseBigNumber(raw: string): BigDec | null {
+  return parseBigDec(raw);
 }
 
 export function parseVec3Input(input: Vec3Input): Vec3 | null {
-  const x = parseFiniteNumber(input.x);
-  const y = parseFiniteNumber(input.y);
-  const z = parseFiniteNumber(input.z);
+  const x = parseBigDec(input.x);
+  const y = parseBigDec(input.y);
+  const z = parseBigDec(input.z);
   if (x === null || y === null || z === null) {
     return null;
   }
@@ -30,90 +48,98 @@ export function parseVec3Input(input: Vec3Input): Vec3 | null {
 
 export function vec3ToInput(v: Vec3): Vec3Input {
   return {
-    x: formatRawNumber(v.x),
-    y: formatRawNumber(v.y),
-    z: formatRawNumber(v.z),
+    x: bdToString(v.x, INPUT_PROMOTE_SCALE),
+    y: bdToString(v.y, INPUT_PROMOTE_SCALE),
+    z: bdToString(v.z, INPUT_PROMOTE_SCALE),
   };
 }
 
-export function formatRawNumber(value: number): string {
-  const normalized = normalizeZero(value);
-  if (!Number.isFinite(normalized)) return '';
-  // Avoid floating noise when promoting calculated coordinates back into inputs
-  const rounded = Number(normalized.toPrecision(10));
-  return String(normalizeZero(rounded));
+export function vec3ToExactStrings(v: Vec3): Vec3String {
+  return {
+    x: bdToString(v.x),
+    y: bdToString(v.y),
+    z: bdToString(v.z),
+  };
 }
 
-export function normalizeZero(value: number): number {
-  return Math.abs(value) < EPSILON ? 0 : value;
+export function formatFixed(value: BigDec, decimals: number): string {
+  return bdFormatFixed(value, decimals);
 }
 
-export function formatFixed(value: number, decimals: number): string {
-  const safeDecimals = Math.min(4, Math.max(0, Math.round(decimals)));
-  const normalized = normalizeZero(value);
-  const formatted = normalized.toLocaleString('en-US', {
-    minimumFractionDigits: safeDecimals,
-    maximumFractionDigits: safeDecimals,
-  });
-  // Guard against "-0.00" after rounding
-  const stripped = formatted.replace(/^-/, '');
-  return /^0(\.0+)?$/.test(stripped.replace(/,/g, '')) ? stripped : formatted;
+export function formatSignedFixed(value: BigDec, decimals: number): string {
+  return bdFormatSignedFixed(value, decimals);
 }
 
-export function formatSignedFixed(value: number, decimals: number): string {
-  const safeDecimals = Math.min(4, Math.max(0, Math.round(decimals)));
-  const normalized = normalizeZero(value);
-  const abs = Math.abs(normalized);
-  const formatted = abs.toLocaleString('en-US', {
-    minimumFractionDigits: safeDecimals,
-    maximumFractionDigits: safeDecimals,
-  });
-  if (/^0(\.0+)?$/.test(formatted.replace(/,/g, ''))) {
-    return formatted;
-  }
-  return normalized > 0 ? `+${formatted}` : `-${formatted}`;
-}
-
-export function formatPlainCoord(value: number, decimals: number): string {
-  const safeDecimals = Math.min(4, Math.max(0, Math.round(decimals)));
-  const normalized = normalizeZero(value);
-  const fixed = normalized.toFixed(safeDecimals);
-  return /^-[0.]+$/.test(fixed) ? fixed.slice(1) : fixed;
+export function formatPlainCoord(value: BigDec, decimals: number): string {
+  return bdFormatPlain(value, decimals);
 }
 
 export function subtract(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+  return {
+    x: bdSub(a.x, b.x),
+    y: bdSub(a.y, b.y),
+    z: bdSub(a.z, b.z),
+  };
 }
 
 export function add(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+  return {
+    x: bdAdd(a.x, b.x),
+    y: bdAdd(a.y, b.y),
+    z: bdAdd(a.z, b.z),
+  };
 }
 
-export function scale(v: Vec3, s: number): Vec3 {
-  return { x: v.x * s, y: v.y * s, z: v.z * s };
+export function scaleVec(v: Vec3, s: BigDec): Vec3 {
+  return {
+    x: bdMul(v.x, s),
+    y: bdMul(v.y, s),
+    z: bdMul(v.z, s),
+  };
 }
 
-export function dot(a: Vec3, b: Vec3): number {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
+export function dot(a: Vec3, b: Vec3): BigDec {
+  return bdAdd(bdAdd(bdMul(a.x, b.x), bdMul(a.y, b.y)), bdMul(a.z, b.z));
 }
 
-export function magnitude(v: Vec3): number {
-  return Math.hypot(v.x, v.y, v.z);
+export function magnitudeSq(v: Vec3): BigDec {
+  return dot(v, v);
 }
 
-export function distance(a: Vec3, b: Vec3): number {
-  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+export function magnitude(v: Vec3, outScale: number = WORK_SCALE): BigDec {
+  return bdSqrt(magnitudeSq(v), outScale);
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+export function distance(a: Vec3, b: Vec3, outScale: number = WORK_SCALE): BigDec {
+  return magnitude(subtract(b, a), outScale);
+}
+
+export function distanceFromStrings(
+  a: Vec3String,
+  b: Vec3String,
+  outScale: number = WORK_SCALE
+): BigDec | null {
+  const va = parseVec3Input(a);
+  const vb = parseVec3Input(b);
+  if (!va || !vb) return null;
+  return distance(va, vb, outScale);
+}
+
+function clampT(value: BigDec): BigDec {
+  if (bdCompare(value, ZERO) < 0) return ZERO;
+  if (bdCompare(value, ONE) > 0) return ONE;
+  return value;
+}
+
+export function vec3Equal(a: Vec3, b: Vec3): boolean {
+  return bdEq(a.x, b.x) && bdEq(a.y, b.y) && bdEq(a.z, b.z);
 }
 
 export function computeRoute(params: {
   origin: Vec3 | null;
   destination: Vec3 | null;
   current: Vec3 | null;
-  stepDistance: number | null;
+  stepDistance: BigDec | null;
   anchorMode: AnchorMode;
   clampToSegment: boolean;
 }): RouteCalculationResult {
@@ -124,7 +150,7 @@ export function computeRoute(params: {
     hasCurrent: current !== null,
     hasStepDistance: stepDistance !== null,
     isZeroLengthRoute: false,
-    isNegativeStep: stepDistance !== null && stepDistance < 0,
+    isNegativeStep: stepDistance !== null && bdIsNegative(stepDistance),
     routeDistance: null,
     routeDirection: null,
     rawT: null,
@@ -151,22 +177,28 @@ export function computeRoute(params: {
     return empty;
   }
 
+  // Exact BigInt vector subtraction & squared length (zero rounding error)
   const routeVec = subtract(destination, origin);
-  const routeDistance = magnitude(routeVec);
+  const routeLenSq = magnitudeSq(routeVec);
 
-  if (routeDistance <= EPSILON) {
+  if (bdIsZero(routeLenSq)) {
     const directToDest = current ? distance(current, destination) : null;
     return {
       ...empty,
       hasRoute: true,
       isZeroLengthRoute: true,
-      routeDistance: 0,
+      routeDistance: ZERO,
       distanceCurrentToDest: directToDest,
       deltaCurrentToDest: current ? subtract(destination, current) : null,
     };
   }
 
-  const routeDirection = scale(routeVec, 1 / routeDistance);
+  const routeDistance = bdSqrt(routeLenSq, WORK_SCALE);
+  const routeDirection: Vec3 = {
+    x: bdDiv(routeVec.x, routeDistance, WORK_SCALE),
+    y: bdDiv(routeVec.y, routeDistance, WORK_SCALE),
+    z: bdDiv(routeVec.z, routeDistance, WORK_SCALE),
+  };
 
   if (!current) {
     return {
@@ -177,40 +209,70 @@ export function computeRoute(params: {
     };
   }
 
+  // Exact BigInt dot product for projection parameter classification (no float epsilon needed)
   const originToCurrent = subtract(current, origin);
-  const rawT = dot(originToCurrent, routeVec) / (routeDistance * routeDistance);
-  const clampedT = clamp(rawT, 0, 1);
+  const dotCA = dot(originToCurrent, routeVec);
+  const rawT = bdDiv(dotCA, routeLenSq, WORK_SCALE);
+  const clampedT = clampT(rawT);
   const activeT = clampToSegment ? clampedT : rawT;
 
   let segmentPosition: SegmentPosition = 'on_segment';
-  if (rawT < -EPSILON) {
+  if (bdCompare(dotCA, ZERO) < 0) {
     segmentPosition = 'before_origin';
-  } else if (rawT > 1 + EPSILON) {
+  } else if (bdCompare(dotCA, routeLenSq) > 0) {
     segmentPosition = 'past_destination';
   }
 
-  const nearestPoint = add(origin, scale(routeVec, activeT));
-  const deviationDistance = distance(current, nearestPoint);
-  const distanceOriginToNearest = activeT * routeDistance;
+  // Compute nearest point with a single division by routeLenSq (exact endpoints when clamped)
+  let nearestPoint: Vec3;
+  let activeDot: BigDec;
+  if (clampToSegment && segmentPosition === 'before_origin') {
+    nearestPoint = { x: origin.x, y: origin.y, z: origin.z };
+    activeDot = ZERO;
+  } else if (clampToSegment && segmentPosition === 'past_destination') {
+    nearestPoint = { x: destination.x, y: destination.y, z: destination.z };
+    activeDot = routeLenSq;
+  } else {
+    nearestPoint = {
+      x: bdAdd(origin.x, bdDiv(bdMul(dotCA, routeVec.x), routeLenSq, WORK_SCALE)),
+      y: bdAdd(origin.y, bdDiv(bdMul(dotCA, routeVec.y), routeLenSq, WORK_SCALE)),
+      z: bdAdd(origin.z, bdDiv(bdMul(dotCA, routeVec.z), routeLenSq, WORK_SCALE)),
+    };
+    activeDot = dotCA;
+  }
+
+  const deviationDistance = distance(current, nearestPoint, WORK_SCALE);
+  const distanceOriginToNearest = bdIsZero(activeDot)
+    ? ZERO
+    : bdEq(activeDot, routeLenSq)
+      ? routeDistance
+      : bdDiv(activeDot, routeDistance, WORK_SCALE);
+
   const distanceNearestToDest = clampToSegment
-    ? (1 - activeT) * routeDistance
-    : distance(nearestPoint, destination);
-  const distanceCurrentToDest = distance(current, destination);
-  const progressPercent = (clampToSegment ? clampedT : rawT) * 100;
-  const deltaCurrentToNearest = subtract(nearestPoint, current);
+    ? bdIsZero(activeDot)
+      ? routeDistance
+      : bdEq(activeDot, routeLenSq)
+        ? ZERO
+        : bdSub(routeDistance, distanceOriginToNearest)
+    : distance(nearestPoint, destination, WORK_SCALE);
+
   const deltaCurrentToDest = subtract(destination, current);
+  const currentToDestLenSq = magnitudeSq(deltaCurrentToDest);
+  const distanceCurrentToDest = bdSqrt(currentToDestLenSq, WORK_SCALE);
+
+  const progressPercent = bdDiv(bdMul(activeDot, HUNDRED), routeLenSq, WORK_SCALE);
+  const deltaCurrentToNearest = subtract(nearestPoint, current);
 
   let stepPoint: Vec3 | null = null;
   let stepStatus: StepStatus | null = null;
-  let distanceCurrentToStep: number | null = null;
-  let distanceNearestToStep: number | null = null;
-  let distanceStepToDest: number | null = null;
+  let distanceCurrentToStep: BigDec | null = null;
+  let distanceNearestToStep: BigDec | null = null;
+  let distanceStepToDest: BigDec | null = null;
   let deltaCurrentToStep: Vec3 | null = null;
 
-  if (stepDistance !== null && stepDistance >= 0) {
+  if (stepDistance !== null && !bdIsNegative(stepDistance)) {
     if (anchorMode === 'nearest') {
-      const targetT = activeT + stepDistance / routeDistance;
-      if (stepDistance <= EPSILON) {
+      if (bdIsZero(stepDistance)) {
         stepPoint = { ...nearestPoint };
         stepStatus =
           segmentPosition === 'before_origin' && clampToSegment
@@ -218,43 +280,66 @@ export function computeRoute(params: {
             : segmentPosition === 'past_destination' && clampToSegment
               ? 'clamped_destination'
               : 'zero_step';
-      } else if (clampToSegment && targetT >= 1 - EPSILON) {
-        stepPoint = { ...destination };
-        stepStatus = activeT >= 1 - EPSILON ? 'already_at_destination' : 'clamped_destination';
       } else {
-        stepPoint = add(origin, scale(routeVec, targetT));
-        if (targetT > 1 + EPSILON) {
-          stepStatus = 'past_destination_unclamped';
+        // Combine projection & step numerator before dividing once by routeLenSq
+        const combinedNum = bdAdd(activeDot, bdMul(stepDistance, routeDistance));
+        const cmpEnd = bdCompare(combinedNum, routeLenSq);
+
+        if (clampToSegment && cmpEnd >= 0) {
+          stepPoint = { x: destination.x, y: destination.y, z: destination.z };
+          stepStatus =
+            bdCompare(activeDot, routeLenSq) >= 0
+              ? 'already_at_destination'
+              : 'clamped_destination';
         } else {
-          stepStatus = 'normal';
+          stepPoint = {
+            x: bdAdd(origin.x, bdDiv(bdMul(combinedNum, routeVec.x), routeLenSq, WORK_SCALE)),
+            y: bdAdd(origin.y, bdDiv(bdMul(combinedNum, routeVec.y), routeLenSq, WORK_SCALE)),
+            z: bdAdd(origin.z, bdDiv(bdMul(combinedNum, routeVec.z), routeLenSq, WORK_SCALE)),
+          };
+          stepStatus = cmpEnd > 0 ? 'past_destination_unclamped' : 'normal';
         }
       }
     } else {
       // Anchor mode: 'current' — move from Current Position directly toward Destination B
-      if (distanceCurrentToDest <= EPSILON) {
-        stepPoint = { ...destination };
+      if (bdIsZero(currentToDestLenSq)) {
+        stepPoint = { x: destination.x, y: destination.y, z: destination.z };
         stepStatus = 'already_at_destination';
-      } else if (stepDistance <= EPSILON) {
-        stepPoint = { ...current };
+      } else if (bdIsZero(stepDistance)) {
+        stepPoint = { x: current.x, y: current.y, z: current.z };
         stepStatus = 'zero_step';
-      } else if (clampToSegment && stepDistance >= distanceCurrentToDest - EPSILON) {
-        stepPoint = { ...destination };
-        stepStatus = 'clamped_destination';
       } else {
-        const directDir = scale(deltaCurrentToDest, 1 / distanceCurrentToDest);
-        stepPoint = add(current, scale(directDir, stepDistance));
-        if (stepDistance > distanceCurrentToDest + EPSILON) {
-          stepStatus = 'past_destination_unclamped';
+        // Exact squared comparison avoids any sqrt rounding when deciding clamp
+        const stepSq = bdMul(stepDistance, stepDistance);
+        const cmpDist = bdCompare(stepSq, currentToDestLenSq);
+
+        if (clampToSegment && cmpDist >= 0) {
+          stepPoint = { x: destination.x, y: destination.y, z: destination.z };
+          stepStatus = 'clamped_destination';
         } else {
-          stepStatus = 'normal';
+          stepPoint = {
+            x: bdAdd(
+              current.x,
+              bdDiv(bdMul(stepDistance, deltaCurrentToDest.x), distanceCurrentToDest, WORK_SCALE)
+            ),
+            y: bdAdd(
+              current.y,
+              bdDiv(bdMul(stepDistance, deltaCurrentToDest.y), distanceCurrentToDest, WORK_SCALE)
+            ),
+            z: bdAdd(
+              current.z,
+              bdDiv(bdMul(stepDistance, deltaCurrentToDest.z), distanceCurrentToDest, WORK_SCALE)
+            ),
+          };
+          stepStatus = cmpDist > 0 ? 'past_destination_unclamped' : 'normal';
         }
       }
     }
 
     if (stepPoint) {
-      distanceCurrentToStep = distance(current, stepPoint);
-      distanceNearestToStep = distance(nearestPoint, stepPoint);
-      distanceStepToDest = distance(stepPoint, destination);
+      distanceCurrentToStep = distance(current, stepPoint, WORK_SCALE);
+      distanceNearestToStep = distance(nearestPoint, stepPoint, WORK_SCALE);
+      distanceStepToDest = distance(stepPoint, destination, WORK_SCALE);
       deltaCurrentToStep = subtract(stepPoint, current);
     }
   }
@@ -264,7 +349,7 @@ export function computeRoute(params: {
     hasCurrent: true,
     hasStepDistance: stepDistance !== null,
     isZeroLengthRoute: false,
-    isNegativeStep: stepDistance !== null && stepDistance < 0,
+    isNegativeStep: stepDistance !== null && bdIsNegative(stepDistance),
     routeDistance,
     routeDirection,
     rawT,
@@ -286,12 +371,4 @@ export function computeRoute(params: {
     deltaCurrentToNearest,
     deltaCurrentToDest,
   };
-}
-
-export function vec3Equal(a: Vec3, b: Vec3): boolean {
-  return (
-    Math.abs(a.x - b.x) < EPSILON &&
-    Math.abs(a.y - b.y) < EPSILON &&
-    Math.abs(a.z - b.z) < EPSILON
-  );
 }

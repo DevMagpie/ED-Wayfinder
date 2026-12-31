@@ -1,6 +1,17 @@
 import { RotateCcw } from 'lucide-react';
 import type { AnchorMode, Axis, RouteCalculationResult, RouteDraft, Vec3Input } from '../types/route';
-import { parseFiniteNumber } from '../lib/vectorMath';
+import {
+  INPUT_PROMOTE_SCALE,
+  ZERO,
+  bdAbs,
+  bdCompare,
+  bdDiv,
+  bdFromBigInt,
+  bdIsNegative,
+  bdMul,
+  bdToString,
+  parseBigDec,
+} from '../lib/bigMath';
 
 interface InputsPanelProps {
   draft: RouteDraft;
@@ -15,6 +26,8 @@ interface InputsPanelProps {
 }
 
 const AXES: Axis[] = ['x', 'y', 'z'];
+const TWO = bdFromBigInt(2n);
+const DEFAULT_STEP = bdFromBigInt(100n);
 
 function sanitizeNumericInput(raw: string): string {
   // Allow digits, leading/exponent signs, decimal point, and scientific notation
@@ -47,7 +60,7 @@ function CoordGroup({ groupId, title, subtitle, value, onChange, actions }: Coor
         {AXES.map((axis) => {
           const fieldId = `${groupId}-${axis}`;
           const raw = value[axis];
-          const isInvalid = raw.trim() !== '' && parseFiniteNumber(raw) === null && !/^[-+]?\.?$/.test(raw.trim());
+          const isInvalid = raw.trim() !== '' && parseBigDec(raw) === null && !/^[-+]?\.?$/.test(raw.trim());
 
           return (
             <label
@@ -90,13 +103,25 @@ export function InputsPanel({
   onSetCurrentFromNearest,
   onSetCurrentFromStep,
 }: InputsPanelProps) {
-  const stepValue = parseFiniteNumber(draft.stepDistance);
-  const hasNegativeStep = stepValue !== null && stepValue < 0;
+  const stepValue = parseBigDec(draft.stepDistance);
+  const hasNegativeStep = stepValue !== null && bdIsNegative(stepValue);
 
-  const adjustStep = (multiplier: number) => {
-    const base = stepValue !== null && stepValue > 0 ? stepValue : 100;
-    const next = Math.max(0, Number((base * multiplier).toPrecision(6)));
-    onUpdateStepDistance(String(next));
+  const halveStep = () => {
+    const base = stepValue !== null && bdCompare(stepValue, ZERO) > 0 ? stepValue : DEFAULT_STEP;
+    const next = bdDiv(base, TWO, Math.max(base.scale + 1, INPUT_PROMOTE_SCALE));
+    onUpdateStepDistance(bdToString(next));
+  };
+
+  const doubleStep = () => {
+    const base = stepValue !== null && bdCompare(stepValue, ZERO) > 0 ? stepValue : DEFAULT_STEP;
+    const next = bdMul(base, TWO);
+    onUpdateStepDistance(bdToString(next));
+  };
+
+  const setMidpointStep = () => {
+    if (!result.distanceCurrentToDest) return;
+    const next = bdDiv(result.distanceCurrentToDest, TWO, INPUT_PROMOTE_SCALE);
+    onUpdateStepDistance(bdToString(next));
   };
 
   return (
@@ -200,7 +225,7 @@ export function InputsPanel({
           <div className="flex items-center gap-1 p-1 bg-[#090C11] border border-[#222B3A] rounded-lg shrink-0">
             <button
               type="button"
-              onClick={() => adjustStep(0.5)}
+              onClick={halveStep}
               aria-label="Halve step distance"
               className="px-2.5 h-9 text-xs font-mono font-medium text-[#94A3B8] hover:text-[#EDF2F7] hover:bg-[#161D29] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E5A93C]"
             >
@@ -208,16 +233,16 @@ export function InputsPanel({
             </button>
             <button
               type="button"
-              onClick={() => adjustStep(2)}
+              onClick={doubleStep}
               aria-label="Double step distance"
               className="px-2.5 h-9 text-xs font-mono font-medium text-[#94A3B8] hover:text-[#EDF2F7] hover:bg-[#161D29] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E5A93C]"
             >
               ×2
             </button>
-            {result.distanceCurrentToDest !== null && result.distanceCurrentToDest > 0 ? (
+            {result.distanceCurrentToDest !== null && bdCompare(result.distanceCurrentToDest, ZERO) > 0 ? (
               <button
                 type="button"
-                onClick={() => onUpdateStepDistance(String(Number((result.distanceCurrentToDest! / 2).toPrecision(6))))}
+                onClick={setMidpointStep}
                 aria-label="Set step distance to half of remaining direct distance"
                 className="px-2.5 h-9 text-xs font-medium text-[#94A3B8] hover:text-[#EDF2F7] hover:bg-[#161D29] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E5A93C]"
               >
@@ -227,12 +252,12 @@ export function InputsPanel({
           </div>
         </div>
 
-        {hasNegativeStep ? (
+        {hasNegativeStep && stepValue ? (
           <p className="text-xs text-[#FB7185] flex items-center gap-1.5">
             <span>Enter a zero or positive distance to project forward toward Destination (B).</span>
             <button
               type="button"
-              onClick={() => onUpdateStepDistance(String(Math.abs(stepValue!)))}
+              onClick={() => onUpdateStepDistance(bdToString(bdAbs(stepValue)))}
               className="inline-flex items-center gap-1 text-[#EDF2F7] underline hover:text-[#E5A93C] whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
